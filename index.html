@@ -145,14 +145,11 @@ COUNTRIES.forEach(([name,flag]) => COUNTRY_FLAG[name] = flag);
 
 // ─── UTILS ───────────────────────────────────────────────────
 function t2s(t) {
-  if (t == null) return null;
-  const str = String(t).trim();
-  if (!str) return null;
-  const p = str.split(":").map(Number);
+  if (!t || !t.trim()) return null;
+  const p = t.trim().split(":").map(Number);
   if (p.some(isNaN)) return null;
   if (p.length === 3) return p[0]*3600 + p[1]*60 + p[2];
   if (p.length === 2) return p[0]*60 + p[1];
-  if (p.length === 1) return p[0]; // bare seconds
   return null;
 }
 function s2t(s) {
@@ -175,10 +172,7 @@ function uid() { return Date.now() + "_" + Math.random().toString(36).slice(2); 
 // Given cumulative checkpoint times (array of 10 raw strings),
 // compute: cumulative seconds array, segment seconds array, total, half
 function computeRace(checkpointsRaw) {
-  // Always work with a clean 10-length array, even if data is missing/malformed
-  const arr = Array.isArray(checkpointsRaw) ? checkpointsRaw : [];
-  const safe = Array.from({length:10}, (_,i)=> arr[i] != null ? arr[i] : "");
-  const cum = safe.map(t2s); // cumulative secs at each checkpoint
+  const cum = (checkpointsRaw || Array(10).fill("")).map(t2s); // cumulative secs at each checkpoint
   const total = cum[9];
   const half = cum[4];
   // segment seconds
@@ -229,22 +223,8 @@ function validateRace(r) {
 // ─── STORAGE (single user, no login) ─────────────────────────
 const STORE_KEY = "rtw_races";
 const DB = {
-  get: () => {
-    try {
-      const raw = localStorage.getItem(STORE_KEY);
-      if (!raw) return [];
-      const data = JSON.parse(raw);
-      if (!Array.isArray(data)) return [];
-      // Keep only objects; drop anything malformed so one bad entry can't crash the app
-      return data.filter(r => r && typeof r === "object");
-    } catch (e) {
-      console.error("Kunne ikke læse gemte løb:", e);
-      return [];
-    }
-  },
-  // Raw backup of whatever is stored, for recovery
-  getRaw: () => { try { return localStorage.getItem(STORE_KEY) || ""; } catch(e) { return ""; } },
-  save: (races) => { try { localStorage.setItem(STORE_KEY, JSON.stringify(races)); } catch(e) { console.error("Kunne ikke gemme:", e); } },
+  get: () => JSON.parse(localStorage.getItem(STORE_KEY) || "[]"),
+  save: (races) => localStorage.setItem(STORE_KEY, JSON.stringify(races)),
 };
 
 // ─── RUNNER GLYPH (replaces the "I" in RUNNING) ──────────────
@@ -1179,55 +1159,10 @@ function App() {
   );
 }
 
-// ─── ERROR BOUNDARY ──────────────────────────────────────────
-class ErrorBoundary extends React.Component {
-  constructor(props){ super(props); this.state = { hasError:false, msg:"" }; }
-  static getDerivedStateFromError(error){ return { hasError:true, msg: error && error.message ? error.message : String(error) }; }
-  componentDidCatch(error, info){ console.error("App-fejl:", error, info); }
-  render(){
-    if (this.state.hasError) {
-      return (
-        <div style={{minHeight:"100vh",background:"#f2f7fc",fontFamily:"'DM Sans',sans-serif",color:"#152235",display:"flex",alignItems:"center",justifyContent:"center",padding:24}}>
-          <div style={{background:"#fff",border:"1px solid #f0d49a",borderRadius:16,padding:"28px 24px",maxWidth:420,boxShadow:"0 16px 48px rgba(26,111,196,.12)"}}>
-            <div style={{fontFamily:"'Bebas Neue',sans-serif",fontSize:"1.6rem",letterSpacing:2,color:"#c08820",marginBottom:10}}>⚠️ Noget gik galt</div>
-            <p style={{fontSize:"0.9rem",color:"#6a87a8",lineHeight:1.5,marginBottom:16}}>Appen kunne ikke starte korrekt, men dine gemte løb er der stadig. Prøv at indlæse din seneste backup-fil, eller tryk Genstart.</p>
-            <div style={{display:"flex",gap:8}}>
-              <button onClick={()=>window.location.reload()} style={{flex:1,fontFamily:"'Bebas Neue',sans-serif",fontSize:"1rem",letterSpacing:2,padding:"12px",background:"#1a6fc4",color:"#fff",border:"none",borderRadius:10,cursor:"pointer"}}>GENSTART</button>
-            </div>
-            <details style={{marginTop:16}}>
-              <summary style={{fontFamily:"'DM Mono',monospace",fontSize:"0.62rem",color:"#9bb0c8",cursor:"pointer"}}>Teknisk detalje</summary>
-              <div style={{fontFamily:"'DM Mono',monospace",fontSize:"0.6rem",color:"#9bb0c8",marginTop:6,wordBreak:"break-word"}}>{this.state.msg}</div>
-            </details>
-          </div>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
-
 // ─── RENDER ──────────────────────────────────────────────────
-function removeSplash(){
-  const s = document.getElementById("splash");
-  if (s){ s.style.opacity="0"; s.style.transition="opacity .3s"; setTimeout(()=>{ if(s.parentNode) s.remove(); }, 300); }
-}
-// Safety net: always remove splash after 2.5s no matter what, so the user is never stuck.
-setTimeout(removeSplash, 2500);
-
-try {
-  const root = ReactDOM.createRoot(document.getElementById("root"));
-  root.render(<ErrorBoundary><App /></ErrorBoundary>);
-  // Remove splash shortly after first paint
-  setTimeout(removeSplash, 400);
-} catch (e) {
-  console.error("Kunne ikke starte app:", e);
-  removeSplash();
-  document.getElementById("root").innerHTML =
-    "<div style='min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:sans-serif;padding:24px;text-align:center;color:#152235'>"
-    + "<div><h2 style='color:#c08820'>⚠️ Appen kunne ikke starte</h2>"
-    + "<p style='color:#6a87a8'>Dine gemte løb er der stadig. Genindlæs siden, eller indlæs din backup-fil.</p>"
-    + "<button onclick='window.location.reload()' style='padding:12px 24px;background:#1a6fc4;color:#fff;border:none;border-radius:10px;cursor:pointer;font-size:1rem'>Genstart</button></div></div>";
-}
+const root = ReactDOM.createRoot(document.getElementById("root"));
+root.render(<App />);
+setTimeout(()=>{ const s=document.getElementById("splash"); if(s){ s.style.opacity="0"; s.style.transition="opacity .3s"; setTimeout(()=>s.remove(),300); } }, 400);
 </script>
 
 <script>
